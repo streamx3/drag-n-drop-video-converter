@@ -5,7 +5,7 @@ struct DragConvertApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("DragConvert", id: "main") {
+        Window("Drag'n'Drop Video Converter", id: "main") {
             ContentView(model: delegate.model)
         }
         .windowStyle(.hiddenTitleBar)

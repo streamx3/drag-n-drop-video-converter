@@ -17,7 +17,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "E39500C9C9C4CE8D53123647"
-               BuildableName = "DragConvert.app"
+               BuildableName = "Drag&apos;n&apos;Drop Video Converter.app"
                BlueprintName = "DragConvert"
                ReferencedContainer = "container:DragConvert.xcodeproj">
             </BuildableReference>
@@ -48,7 +48,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E39500C9C9C4CE8D53123647"
-            BuildableName = "DragConvert.app"
+            BuildableName = "Drag&apos;n&apos;Drop Video Converter.app"
             BlueprintName = "DragConvert"
             ReferencedContainer = "container:DragConvert.xcodeproj">
          </BuildableReference>
@@ -84,7 +84,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E39500C9C9C4CE8D53123647"
-            BuildableName = "DragConvert.app"
+            BuildableName = "Drag&apos;n&apos;Drop Video Converter.app"
             BlueprintName = "DragConvert"
             ReferencedContainer = "container:DragConvert.xcodeproj">
          </BuildableReference>
@@ -101,7 +101,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E39500C9C9C4CE8D53123647"
-            BuildableName = "DragConvert.app"
+            BuildableName = "Drag&apos;n&apos;Drop Video Converter.app"
             BlueprintName = "DragConvert"
             ReferencedContainer = "container:DragConvert.xcodeproj">
          </BuildableReference>

@@ -1,4 +1,4 @@
-# drag-drop-video-converter
+# Drag&Drop Video Converter
 
 Simple easy to use video converter for the Mac: a tiny window. Drop a video on it, wait, drag the result out.
 
@@ -25,14 +25,14 @@ Formats: MP4 (H.264), MP4 (HEVC), WebM (VP9), GIF, audio only (M4A).
 xcodebuild -project DragConvert.xcodeproj -scheme DragConvert -destination platform=macOS,arch=arm64 -derivedDataPath build build
 xcodebuild -project DragConvert.xcodeproj -scheme DragConvert -destination platform=macOS,arch=arm64 -derivedDataPath build \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 60 test
-open build/Build/Products/Debug/DragConvert.app
+open "build/Build/Products/Debug/Drag'n'Drop Video Converter.app"
 ```
 
 To install it, build the Release configuration and copy the app into `/Applications`:
 
 ```sh
 xcodebuild -project DragConvert.xcodeproj -scheme DragConvert -configuration Release -destination generic/platform=macOS -derivedDataPath build build
-ditto build/Build/Products/Release/DragConvert.app /Applications/DragConvert.app
+ditto "build/Build/Products/Release/Drag'n'Drop Video Converter.app" "/Applications/Drag'n'Drop Video Converter.app"
 ```
 
 The Xcode project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) and committed.
@@ -49,7 +49,7 @@ Run `xcodegen generate` only after changing `project.yml`. New Swift files in `A
 - The Mac does not go to sleep on its own while a conversion runs.
 - Quitting or closing the window stops a running conversion.
 - To see the "ffmpeg not found" screen without uninstalling anything:
-  `open --env DRAGCONVERT_NO_FFMPEG=1 build/Build/Products/Debug/DragConvert.app`
+  `open --env DRAGCONVERT_NO_FFMPEG=1 "build/Build/Products/Debug/Drag'n'Drop Video Converter.app"`
 
 ## License
 
