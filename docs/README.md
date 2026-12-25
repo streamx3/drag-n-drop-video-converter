@@ -17,7 +17,7 @@ Drag&Drop Video Converter is one small window. It shows one thing at a time.
 
 ## Settings
 
-Click the bar at the bottom, or press ⌘, to choose what the next files become.
+Click the bar at the bottom, or press Command-comma, to choose what the next files become.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/settings-dark.png">
