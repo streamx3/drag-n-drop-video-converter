@@ -1,0 +1,5 @@
+{
+  "fill" : { "solid" : "srgb:0.20000,0.35000,0.90000,1.00000" },
+  "groups" : [ { "layers" : [ { "image-name" : "glyph.svg", "name" : "glyph" } ] } ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}
