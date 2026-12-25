@@ -31,7 +31,14 @@ targets:
         EXECUTABLE_NAME: DragConvert
         PRODUCT_MODULE_NAME: DragConvert
         INFOPLIST_KEY_CFBundleDisplayName: "Drag'n'Drop Video Converter"
+        INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright © 2026 Andrii Shelestov"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # FFmpeg and its codecs, as one static library. ThirdParty/build-ffmpeg.sh makes it.
+        SWIFT_OBJC_BRIDGING_HEADER: App/FFmpegTools.h
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/ThirdParty/lib"
+        OTHER_LDFLAGS: >-
+          -lFFmpegTools -lc++ -lz -lbz2 -liconv -framework AudioToolbox -framework VideoToolbox -framework CoreMedia
+          -framework CoreVideo -framework CoreServices
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.video
   DragConvertTests:
     type: bundle.unit-test

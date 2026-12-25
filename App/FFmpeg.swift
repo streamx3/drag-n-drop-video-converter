@@ -1,28 +1,18 @@
 import Foundation
 
-nonisolated struct Tools: Sendable {
-    var ffmpeg: URL
-    var ffprobe: URL
+/// The two FFmpeg tools that are linked into the app. Each run is a second copy of the app's own program, started
+/// with the tool's name as its first argument. So cancelling is a kill, a damaged file that crashes a decoder cannot
+/// take the window down, and FFmpeg, which keeps its state in globals, always starts fresh.
+nonisolated enum Tool: String, Sendable {
+    case ffmpeg = "--ffmpeg", ffprobe = "--ffprobe"
 
-    /// App Resources (a bundled copy, not shipped in the MVP), Homebrew on Apple silicon, Homebrew on Intel, PATH.
-    /// `DRAGCONVERT_NO_FFMPEG=1` in the environment makes the app behave as if ffmpeg were absent.
-    static var searchDirectories: [String] {
-        let environment = ProcessInfo.processInfo.environment
-        if environment["DRAGCONVERT_NO_FFMPEG"] != nil { return [] }
-        var dirs = [Bundle.main.resourceURL?.path].compactMap { $0 }
-        dirs += ["/opt/homebrew/bin", "/usr/local/bin"]
-        dirs += (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        return dirs
-    }
-
-    static func locate(in directories: [String] = searchDirectories) -> Tools? {
-        func find(_ name: String) -> URL? {
-            directories.lazy.map { "\($0)/\(name)" }
-                .first { FileManager.default.isExecutableFile(atPath: $0) }
-                .map { URL(fileURLWithPath: $0) }
+    /// Becomes the tool. Only for the second copy, before it has done anything else.
+    func main() -> Int32 {
+        let argc = CommandLine.argc - 1, argv = CommandLine.unsafeArgv + 1
+        return switch self {
+        case .ffmpeg: ffmpeg_tool_main(argc, argv)
+        case .ffprobe: ffprobe_tool_main(argc, argv)
         }
-        guard let ffmpeg = find("ffmpeg"), let ffprobe = find("ffprobe") else { return nil }
-        return Tools(ffmpeg: ffmpeg, ffprobe: ffprobe)
     }
 }
 
@@ -57,7 +47,7 @@ nonisolated struct MediaInfo: Decodable, Sendable {
         switch format {
         case .gif: Self.seconds(video?.duration) ?? duration
         case .m4a: Self.seconds(streams?.first { $0.codec_type == "audio" }?.duration) ?? duration
-        case .h264, .hevc, .webm: duration
+        case .mp4, .mov, .mkv, .webm: duration
         }
     }
     private static func seconds(_ text: String?) -> Double? {
@@ -72,7 +62,7 @@ nonisolated struct MediaInfo: Decodable, Sendable {
 }
 
 nonisolated enum ConversionError: Error, Equatable {
-    case unreadable, stillImage, noVideo, noAudio, diskFull, permission, missingEncoder
+    case unreadable, stillImage, noVideo, noAudio, diskFull, permission
     case failed(String)
 
     var message: String {
@@ -83,8 +73,7 @@ nonisolated enum ConversionError: Error, Equatable {
         case .noAudio: "This file has no audio."
         case .diskFull: "There isn’t enough disk space."
         case .permission: "No permission to read this file."
-        case .missingEncoder: "Your ffmpeg can’t write this format."
-        case .failed: "ffmpeg stopped with an error."
+        case .failed: "The conversion stopped with an error."
         }
     }
 
@@ -92,7 +81,6 @@ nonisolated enum ConversionError: Error, Equatable {
         func has(_ s: String) -> Bool { stderr.contains(s) }
         if has("No space left on device") { self = .diskFull }
         else if has("Permission denied") || has("Operation not permitted") { self = .permission }
-        else if has("Unknown encoder") || has("Encoder not found") { self = .missingEncoder }
         else if has("moov atom not found") || has("Invalid data found") || has("No such file or directory")
                     || has("EBML header parsing failed") || has("Is a directory") { self = .unreadable }
         else { self = .failed(String(stderr.split(separator: "\n").first ?? "")) }
@@ -145,23 +133,30 @@ nonisolated enum FFmpegArguments {
                 "[0:V:0]\(pre)[x];[x][1:v]paletteuse=dither=\(dither):diff_mode=rectangle",
                 "-loop", "0", "file:" + output.path]
             return [analyze, encode]
-        case .h264, .hevc, .webm:
+        case .mp4, .mov, .mkv, .webm:
             var args = head + ["-map", "0:V:0", "-map", "0:a:0?",
                                "-vf", deinterlace + scale(cap: settings.sizeCap, option: "out_range=tv", isHDR: isHDR)]
-            let aac = ["-c:a", "aac", "-b:a", pick("192k", "160k", "128k")] + aacLayouts
-            switch settings.format {
-            case .h264:
-                args += ["-c:v", "libx264", "-preset", "medium", "-crf", pick("18", "23", "28"),
-                         "-pix_fmt", "yuv420p", "-movflags", "+faststart"] + aac
+            let isApple = settings.format == .mp4 || settings.format == .mov
+            switch settings.videoCodec {
             case .hevc:
                 args += ["-c:v", "libx265", "-preset", "medium", "-crf", pick("21", "25", "30"),
-                         "-x265-params", "log-level=error", "-pix_fmt", "yuv420p", "-tag:v", "hvc1",
-                         "-movflags", "+faststart"] + aac
-            default:
+                         "-x265-params", "log-level=error"]
+                if isApple { args += ["-tag:v", "hvc1"] }         // Apple's players refuse the default tag, hev1
+            case .av1:
+                args += ["-c:v", "libsvtav1", "-preset", "8", "-crf", pick("24", "32", "42")]
+            case .vp9:
                 args += ["-c:v", "libvpx-vp9", "-crf", pick("26", "32", "40"), "-b:v", "0", "-row-mt", "1",
-                         "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p",
-                         "-af", "aformat=channel_layouts=7.1|5.1|stereo|mono",
-                         "-c:a", "libopus", "-b:a", pick("160k", "128k", "96k")]
+                         "-deadline", "good", "-cpu-used", "4"]
+            case .h264, nil:
+                args += ["-c:v", "libx264", "-preset", "medium", "-crf", pick("18", "23", "28")]
+            }
+            args += ["-pix_fmt", "yuv420p"]
+            if isApple { args += ["-movflags", "+faststart"] }
+            if settings.format == .webm {
+                args += ["-c:a", "libopus", "-b:a", pick("160k", "128k", "96k"),
+                         "-af", "aformat=channel_layouts=7.1|5.1|stereo|mono"]
+            } else {
+                args += ["-c:a", "aac", "-b:a", pick("192k", "160k", "128k")] + aacLayouts
             }
             return [args + tail]
         }

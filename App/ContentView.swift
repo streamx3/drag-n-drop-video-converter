@@ -4,7 +4,8 @@ struct ContentView: View {
     @Bindable var model: ConverterModel
     @State private var isTargeted = false
     @State private var isDraggingOut = false
-    @AppStorage(OutputSettings.formatKey) private var format = OutputFormat.h264
+    @AppStorage(OutputSettings.formatKey) private var format = OutputFormat.mp4
+    @AppStorage(OutputSettings.codecKey) private var codec = VideoCodec.h264
     @AppStorage(OutputSettings.qualityKey) private var quality = Quality.balanced
     @AppStorage(OutputSettings.maxSizeKey) private var maxSize = MaxSize.original
 
@@ -30,9 +31,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var stateView: some View {
-        if model.toolsMissing {
-            missingView
-        } else if isHovering {
+        if isHovering {
             message("arrow.down.doc.fill", batch.phase == .working ? "Release to add" : "Release to convert")
         } else {
             switch batch.phase {
@@ -123,19 +122,9 @@ struct ContentView: View {
             .joined(separator: "\n")
     }
 
-    private var missingView: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "shippingbox").font(.system(size: 32, weight: .light))
-            Text("ffmpeg not found").font(.headline)
-            Text("Install it in Terminal:").font(.callout)
-            Text("brew install ffmpeg").font(.body.monospaced()).textSelection(.enabled)
-            Button("Check Again") { model.checkTools() }
-        }
-    }
-
     /// Shows what a drop will produce, and is the settings button: the whole capsule is clickable.
     private var formatBar: some View {
-        let summary = OutputSettings(format: format, quality: quality, maxSize: maxSize).summary
+        let summary = OutputSettings(format: format, codec: codec, quality: quality, maxSize: maxSize).summary
         return Button { model.showSettings.toggle() } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.right")
@@ -159,14 +148,30 @@ struct ContentView: View {
 }
 
 struct SettingsView: View {
-    @AppStorage(OutputSettings.formatKey) private var format = OutputFormat.h264
+    @AppStorage(OutputSettings.formatKey) private var format = OutputFormat.mp4
+    @AppStorage(OutputSettings.codecKey) private var codec = VideoCodec.h264
     @AppStorage(OutputSettings.qualityKey) private var quality = Quality.balanced
     @AppStorage(OutputSettings.maxSizeKey) private var maxSize = MaxSize.original
+
+    private var note: String {
+        if format == .gif { return "GIFs have no sound and get large." }
+        if format == .mkv { return "QuickTime can’t open MKV files. VLC and most other players can." }
+        if format == .webm { return "Made for web pages. QuickTime can’t open WebM files." }
+        if OutputSettings(format: format, codec: codec).videoCodec == .av1 {
+            return "QuickTime plays AV1 only on Macs with an M3 chip or later."
+        }
+        return "Used for the next files you drop."
+    }
 
     var body: some View {
         Form {
             Picker("Format", selection: $format) {
                 ForEach(OutputFormat.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            if let used = OutputSettings(format: format, codec: codec).videoCodec {
+                Picker("Codec", selection: Binding { used } set: { codec = $0 }) {
+                    ForEach(format.codecs, id: \.self) { Text($0.title).tag($0) }
+                }
             }
             Picker("Quality", selection: $quality) {
                 ForEach(Quality.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -176,7 +181,7 @@ struct SettingsView: View {
                 ForEach(MaxSize.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .disabled(format == .m4a)
-            Text(format == .gif ? "GIFs have no sound and get large." : "Used for the next files you drop.")
+            Text(note)
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding(16)

@@ -4,22 +4,41 @@ Simple easy to use video converter for the Mac: a tiny window. Drop a video on i
 
 - Drop one or more files on the window (or use File > Open…). Conversion starts right away. Files can come from
   Finder, and from apps that hand over a copy, such as Photos or Mail.
-- The bar at the bottom shows what you will get, for example "→ MP4 · H.264". Click it to pick the format, quality and
-  size before you drop.
+- The bar at the bottom shows what you will get, for example "→ MP4 · H.264". Click it to pick the format, codec,
+  quality and size before you drop.
 - When the file is ready, drag it out of the window: to Finder, a chat, a mail message, an upload page. Click it to
   show it in Finder.
 
-Formats: MP4 (H.264), MP4 (HEVC), WebM (VP9), GIF, audio only (M4A).
+It makes:
+
+| Format | Video codecs | Sound |
+| --- | --- | --- |
+| MP4 | H.264, HEVC, AV1 | AAC |
+| MOV | H.264, HEVC | AAC |
+| MKV | H.264, HEVC, AV1, VP9 | AAC |
+| WebM | VP9, AV1 | Opus |
+| GIF | | none |
+| M4A | none, audio only | AAC |
+
+It reads nearly every kind of video file: MOV, MKV, MP4, WebM, AVI, WMV, MPEG and many more.
 
 ## Requirements
 
 - macOS 15 or later.
-- ffmpeg, installed by you: `brew install ffmpeg`. The app runs the ffmpeg and ffprobe it finds in `/opt/homebrew/bin`
-  or `/usr/local/bin`. It does not include them. Your shell's `PATH` is searched only when the app is started from a
-  terminal.
-- To build it: Xcode 26 or later (Swift 6.2).
+- Nothing else to install. FFmpeg 9.1 is linked into the app, with x264, x265, SVT-AV1 (AV1), libvpx (VP9), dav1d and
+  Opus.
+- To build it: Xcode 26 or later (Swift 6.2), and `brew install cmake meson ninja pkg-config` for FFmpeg.
 
 ## Build, test, run
+
+First build FFmpeg and the codecs. This is needed once: it downloads their official sources, checks them, and makes
+`ThirdParty/lib/libFFmpegTools.a` for Apple silicon and Intel in about ten minutes.
+
+```sh
+ThirdParty/build-ffmpeg.sh
+```
+
+Then the app:
 
 ```sh
 xcodebuild -project DragConvert.xcodeproj -scheme DragConvert -destination platform=macOS,arch=arm64 -derivedDataPath build build
@@ -48,9 +67,13 @@ Run `xcodegen generate` only after changing `project.yml`. New Swift files in `A
 - If a drag from Photos does not start a conversion, use File > Export in Photos first, then drop the exported file.
 - The Mac does not go to sleep on its own while a conversion runs.
 - Quitting or closing the window stops a running conversion.
-- To see the "ffmpeg not found" screen without uninstalling anything:
-  `open --env DRAGCONVERT_NO_FFMPEG=1 "build/Build/Products/Debug/Drag'n'Drop Video Converter.app"`
+- QuickTime plays AV1 only on Macs with an M3 chip or later, and does not open MKV or WebM files. VLC plays everything.
+- FFmpeg runs in a second copy of the app's own program (`DragConvert --ffmpeg …`), so that a conversion can be stopped
+  at once and a damaged file cannot take the window down.
 
 ## License
 
-MIT. See `LICENSE`.
+Copyright © 2026 Andrii Shelestov. GNU General Public License, version 3 or later (GPL-3.0-or-later): see `LICENSE`.
+x264 and x265, which are linked into the app, require it. Versions up to commit `13bcb3c` were MIT.
+
+The libraries in the app keep their own licenses, listed in `App/Licenses.txt`. No "nonfree" part of FFmpeg is used.

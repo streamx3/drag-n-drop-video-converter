@@ -1,6 +1,14 @@
 import SwiftUI
 
+/// FFmpeg is linked into this program. The app starts a second copy of itself to run it: see `Tool`.
 @main
+enum Main {
+    static func main() {
+        if CommandLine.arguments.count > 1, let tool = Tool(rawValue: CommandLine.arguments[1]) { exit(tool.main()) }
+        DragConvertApp.main()
+    }
+}
+
 struct DragConvertApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
@@ -33,12 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// Coming back from Terminal after `brew install ffmpeg` should just work.
-    func applicationDidBecomeActive(_ notification: Notification) {
-        if model.toolsMissing { model.checkTools() }
-    }
-
-    /// ffmpeg outlives a dead parent, so kill it on the way out.
+    /// A conversion outlives a dead parent, so kill it on the way out.
     func applicationWillTerminate(_ notification: Notification) {
         if model.batch.phase == .working { model.cancelOrClear() }
     }

@@ -1,17 +1,19 @@
 import Foundation
 
 nonisolated enum ChildProcess {
-    /// Runs a tool to completion. stderr goes to a file, so only one pipe needs draining.
+    /// Runs one of the linked FFmpeg tools to completion. stderr goes to a file, so only one pipe needs draining.
     /// Cancelling the task SIGKILLs the child and throws CancellationError.
-    static func run(_ executable: URL, _ arguments: [String], errorLog: URL,
+    static func run(_ tool: Tool, _ arguments: [String], errorLog: URL,
                     onLine: (String) async -> Void) async throws -> Int32 {
         FileManager.default.createFile(atPath: errorLog.path, contents: nil)
         let log = try FileHandle(forWritingTo: errorLog)
         defer { try? log.close() }
         let process = Process()
         let pipe = Pipe()
-        process.executableURL = executable
-        process.arguments = arguments
+        process.executableURL = Bundle.main.executableURL
+        process.arguments = [tool.rawValue] + arguments
+        // Nothing is inherited: Xcode's test runner injects a library into this app through the environment.
+        process.environment = ["SVT_LOG": "1"]                    // SVT-AV1 logs its settings unless told: errors only
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = log
@@ -64,7 +66,7 @@ nonisolated enum Converter {
     }
 
     @concurrent
-    static func convert(_ job: Job, tools: Tools, into folder: URL,
+    static func convert(_ job: Job, into folder: URL,
                         onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> Converted {
         let files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -74,7 +76,7 @@ nonisolated enum Converter {
 
         var json = ""
         let probed = try await ChildProcess.run(
-            tools.ffprobe, MediaInfo.probeArguments + ["file:" + job.input.path],
+            .ffprobe, MediaInfo.probeArguments + ["file:" + job.input.path],
             errorLog: errorLog) { json += $0 }
         guard probed == 0 else { throw ConversionError(stderr: errorText()) }
         let info = try JSONDecoder().decode(MediaInfo.self, from: Data(json.utf8))
@@ -97,7 +99,7 @@ nonisolated enum Converter {
         for (index, arguments) in passes.enumerated() {
             // GIF's analysis pass reports no usable progress; only the last pass drives the bar.
             let isLast = index == passes.count - 1
-            let status = try await ChildProcess.run(tools.ffmpeg, arguments, errorLog: errorLog) { line in
+            let status = try await ChildProcess.run(.ffmpeg, arguments, errorLog: errorLog) { line in
                 if isLast, let fraction = parser.feed(line) { await onProgress(fraction) }
             }
             // 228 is ffmpeg's exit status for "no space left". Its message is often missing, because the

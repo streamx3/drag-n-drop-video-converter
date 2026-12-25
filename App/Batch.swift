@@ -1,32 +1,40 @@
 import Foundation
 
 nonisolated enum OutputFormat: String, CaseIterable, Sendable {
-    case h264, hevc, webm, gif, m4a
+    case mp4, mov, mkv, webm, gif, m4a
 
-    var fileExtension: String {
-        switch self {
-        case .h264, .hevc: "mp4"
-        case .webm: "webm"
-        case .gif: "gif"
-        case .m4a: "m4a"
-        }
-    }
+    var fileExtension: String { rawValue }
     var title: String {
         switch self {
-        case .h264: "MP4 (H.264)"
-        case .hevc: "MP4 (HEVC)"
-        case .webm: "WebM (VP9)"
+        case .mp4: "MP4"
+        case .mov: "MOV"
+        case .mkv: "MKV"
+        case .webm: "WebM"
         case .gif: "GIF"
         case .m4a: "Audio only (M4A)"
         }
     }
-    var shortTitle: String {
+    var shortTitle: String { self == .m4a ? "M4A audio" : title }
+    /// What this kind of file can hold, best first. MOV has no AV1 or VP9, and WebM has nothing else.
+    var codecs: [VideoCodec] {
         switch self {
-        case .h264: "MP4 · H.264"
-        case .hevc: "MP4 · HEVC"
-        case .webm: "WebM · VP9"
-        case .gif: "GIF"
-        case .m4a: "M4A audio"
+        case .mp4: [.h264, .hevc, .av1]
+        case .mov: [.h264, .hevc]
+        case .mkv: [.h264, .hevc, .av1, .vp9]
+        case .webm: [.vp9, .av1]
+        case .gif, .m4a: []
+        }
+    }
+}
+
+nonisolated enum VideoCodec: String, CaseIterable, Sendable {
+    case h264, hevc, av1, vp9
+    var title: String {
+        switch self {
+        case .h264: "H.264"
+        case .hevc: "HEVC"
+        case .av1: "AV1"
+        case .vp9: "VP9"
         }
     }
 }
@@ -42,19 +50,25 @@ nonisolated enum MaxSize: Int, CaseIterable, Sendable {
 }
 
 nonisolated struct OutputSettings: Equatable, Sendable {
-    var format = OutputFormat.h264
+    var format = OutputFormat.mp4
+    /// The codec the user picked last. `videoCodec` is the one that is used.
+    var codec = VideoCodec.h264
     var quality = Quality.balanced
     var maxSize = MaxSize.original
 
-    static let formatKey = "format", qualityKey = "quality", maxSizeKey = "maxSize"
+    static let formatKey = "format", codecKey = "codec", qualityKey = "quality", maxSizeKey = "maxSize"
 
     static func load(from defaults: UserDefaults = .standard) -> OutputSettings {
         var s = OutputSettings()
         if let v = defaults.string(forKey: formatKey).flatMap(OutputFormat.init) { s.format = v }
+        if let v = defaults.string(forKey: codecKey).flatMap(VideoCodec.init) { s.codec = v }
         if let v = defaults.string(forKey: qualityKey).flatMap(Quality.init) { s.quality = v }
         if let v = MaxSize(rawValue: defaults.integer(forKey: maxSizeKey)) { s.maxSize = v }
         return s
     }
+
+    /// The picked codec if the format can hold it, otherwise the format's first. Nil for GIF and M4A.
+    var videoCodec: VideoCodec? { format.codecs.contains(codec) ? codec : format.codecs.first }
 
     /// The limit on the short side, in pixels, that a conversion applies. GIF always has one.
     var sizeCap: Int? {
@@ -64,13 +78,14 @@ nonisolated struct OutputSettings: Equatable, Sendable {
         case .gif:
             let tier = switch quality { case .high: 720; case .balanced: 480; case .small: 320 }
             return min(tier, chosen ?? tier)
-        case .h264, .hevc, .webm: return chosen
+        case .mp4, .mov, .mkv, .webm: return chosen
         }
     }
 
     /// What the format bar shows: "MP4 · H.264", "WebM · VP9 · Small · 720p", "GIF · 480p".
     var summary: String {
         var parts = [format.shortTitle]
+        if let videoCodec { parts.append(videoCodec.title) }
         if quality != .balanced { parts.append(quality.title) }
         if let sizeCap { parts.append("\(sizeCap)p") }
         return parts.joined(separator: " · ")

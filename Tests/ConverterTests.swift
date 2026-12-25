@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import os
 import Testing
@@ -10,15 +11,16 @@ private let plainScale = "scale=w='trunc(iw*if(gt(sar,0),sar,1)/2+0.001)*2':h='t
 
 private let deinterlace = "bwdif=mode=send_frame:deint=interlaced,"
 
-private func arguments(_ format: OutputFormat, _ quality: Quality = .balanced, _ maxSize: MaxSize = .original,
-                       isHDR: Bool = false) -> [[String]] {
-    FFmpegArguments.passes(settings: .init(format: format, quality: quality, maxSize: maxSize),
+private func arguments(_ format: OutputFormat, _ codec: VideoCodec = .h264, _ quality: Quality = .balanced,
+                       _ maxSize: MaxSize = .original, isHDR: Bool = false) -> [[String]] {
+    FFmpegArguments.passes(settings: .init(format: format, codec: codec, quality: quality, maxSize: maxSize),
                            isHDR: isHDR, input: input, output: out, palette: palette)
 }
 
 @Suite struct ArgumentTests {
-    @Test func h264DefaultIsExact() {
-        #expect(arguments(.h264) == [[
+    @Test func defaultIsExact() {
+        #expect(OutputSettings() == OutputSettings(format: .mp4, codec: .h264, quality: .balanced, maxSize: .original))
+        #expect(arguments(.mp4) == [[
             "-hide_banner", "-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1",
             "-protocol_whitelist", "file,crypto,data", "-i", "file:/in/my clip.mov",
             "-map", "0:V:0", "-map", "0:a:0?", "-vf", deinterlace + plainScale,
@@ -29,20 +31,51 @@ private func arguments(_ format: OutputFormat, _ quality: Quality = .balanced, _
     }
 
     @Test func qualityTiers() {
-        func has(_ format: OutputFormat, _ quality: Quality, _ part: [String]) -> Bool {
-            arguments(format, quality)[0].joined(separator: " ").contains(part.joined(separator: " "))
+        func has(_ format: OutputFormat, _ codec: VideoCodec, _ quality: Quality, _ part: [String]) -> Bool {
+            arguments(format, codec, quality)[0].joined(separator: " ").contains(part.joined(separator: " "))
         }
-        #expect(has(.h264, .high, ["-crf", "18"]) && has(.h264, .small, ["-crf", "28"]))
-        #expect(has(.hevc, .high, ["-crf", "21"]) && has(.hevc, .balanced, ["-crf", "25"]) && has(.hevc, .small, ["-crf", "30"]))
-        #expect(has(.hevc, .balanced, ["-tag:v", "hvc1"]))
-        #expect(has(.webm, .high, ["-crf", "26", "-b:v", "0"]) && has(.webm, .small, ["-crf", "40", "-b:v", "0"]))
-        #expect(has(.webm, .balanced, ["-af", "aformat=channel_layouts=7.1|5.1|stereo|mono", "-c:a", "libopus", "-b:a", "128k"]))
-        #expect(has(.m4a, .high, ["-map", "0:a:0", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]))
-        #expect(!has(.m4a, .balanced, ["-vf"]))
+        #expect(has(.mp4, .h264, .high, ["libx264", "-preset", "medium", "-crf", "18"]) && has(.mp4, .h264, .small, ["-crf", "28"]))
+        #expect(has(.mp4, .hevc, .high, ["libx265", "-preset", "medium", "-crf", "21"]) && has(.mp4, .hevc, .balanced, ["-crf", "25"])
+                && has(.mp4, .hevc, .small, ["-crf", "30"]))
+        #expect(has(.mp4, .av1, .high, ["libsvtav1", "-preset", "8", "-crf", "24"]) && has(.mp4, .av1, .small, ["-crf", "42"]))
+        #expect(has(.webm, .vp9, .high, ["libvpx-vp9", "-crf", "26", "-b:v", "0"]) && has(.webm, .vp9, .small, ["-crf", "40", "-b:v", "0"]))
+        #expect(has(.webm, .vp9, .balanced, ["-c:a", "libopus", "-b:a", "128k", "-af", "aformat=channel_layouts=7.1|5.1|stereo|mono"]))
+        #expect(has(.m4a, .h264, .high, ["-map", "0:a:0", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]))
+        #expect(!has(.m4a, .h264, .balanced, ["-vf"]))
+    }
+
+    @Test func containerDetails() {
+        for format in [OutputFormat.mp4, .mov, .mkv] {
+            let isApple = format != .mkv
+            #expect(arguments(format, .hevc)[0].contains("hvc1") == isApple)
+            #expect(arguments(format, .h264)[0].contains("+faststart") == isApple)
+            #expect(arguments(format, .h264)[0].contains("aac"))
+        }
+        #expect(!arguments(.webm, .av1)[0].contains("+faststart") && arguments(.webm, .av1)[0].contains("libopus"))
+    }
+
+    /// The codec the user picked last stays picked, but a format that cannot hold it uses its own first one.
+    @Test func codecFollowsTheFormat() {
+        func used(_ format: OutputFormat, _ codec: VideoCodec) -> VideoCodec? { OutputSettings(format: format, codec: codec).videoCodec }
+        #expect(used(.mp4, .av1) == .av1 && used(.mov, .av1) == .h264 && used(.mp4, .vp9) == .h264 && used(.mkv, .vp9) == .vp9)
+        #expect(used(.webm, .h264) == .vp9 && used(.webm, .av1) == .av1 && used(.gif, .hevc) == nil && used(.m4a, .hevc) == nil)
+        for codec in VideoCodec.allCases { #expect(OutputFormat.allCases.contains { $0.codecs.contains(codec) }) }
+    }
+
+    @Test func loadsSettings() throws {
+        let name = "dragconvert-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(OutputSettings.load(from: defaults) == OutputSettings())
+        for (key, value) in [("format", "mkv"), ("codec", "av1"), ("quality", "small")] { defaults.set(value, forKey: key) }
+        defaults.set(720, forKey: "maxSize")
+        #expect(OutputSettings.load(from: defaults) == OutputSettings(format: .mkv, codec: .av1, quality: .small, maxSize: .p720))
+        defaults.set("webm9", forKey: "format")                        // unknown: the default
+        #expect(OutputSettings.load(from: defaults).format == .mp4)
     }
 
     @Test func gifIsTwoPassesAndCapped() {
-        let passes = arguments(.gif, .balanced, .p1080)
+        let passes = arguments(.gif, .h264, .balanced, .p1080)
         #expect(passes.count == 2)
         #expect(passes[0].last == "file:/out/.palette.png" && passes[0].contains("-update"))
         #expect(passes[1].contains("file:/out/.palette.png") && passes[1].last == "file:/out/my clip.mp4")
@@ -51,10 +84,10 @@ private func arguments(_ format: OutputFormat, _ quality: Quality = .balanced, _
         for pass in passes {                                            // an input option: it must come before the first -i
             #expect(pass[(pass.firstIndex(of: "-i")! - 2)...].prefix(2) == ["-reinit_filter", "0"])
         }
-        #expect(!arguments(.h264)[0].contains("-reinit_filter"))
+        #expect(!arguments(.mp4)[0].contains("-reinit_filter"))
         #expect(filter.hasSuffix("paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"))
-        #expect(arguments(.gif, .high, .p480)[1].joined().contains("min(1,480/min("))
-        #expect(arguments(.gif, .high)[1].joined().contains("min(1,720/min("))
+        #expect(arguments(.gif, .h264, .high, .p480)[1].joined().contains("min(1,480/min("))
+        #expect(arguments(.gif, .h264, .high)[1].joined().contains("min(1,720/min("))
     }
 
     @Test func scaleFilter() {
@@ -68,11 +101,13 @@ private func arguments(_ format: OutputFormat, _ quality: Quality = .balanced, _
     @Test func summaryText() {
         #expect(OutputSettings().summary == "MP4 · H.264")
         #expect(OutputSettings(format: .webm, quality: .small, maxSize: .p720).summary == "WebM · VP9 · Small · 720p")
+        #expect(OutputSettings(format: .mov, codec: .hevc).summary == "MOV · HEVC")
+        #expect(OutputSettings(format: .mkv, codec: .av1).summary == "MKV · AV1")
         #expect(OutputSettings(format: .m4a, quality: .high, maxSize: .p720).summary == "M4A audio · High")
         #expect(OutputSettings(format: .gif).summary == "GIF · 480p")
         #expect(OutputSettings(format: .gif, quality: .small, maxSize: .p1080).summary == "GIF · Small · 320p")
         #expect(OutputSettings(format: .gif, quality: .high, maxSize: .p480).sizeCap == 480)
-        #expect(OutputSettings(format: .hevc).sizeCap == nil && OutputSettings(format: .m4a, maxSize: .p480).sizeCap == nil)
+        #expect(OutputSettings(format: .mkv).sizeCap == nil && OutputSettings(format: .m4a, maxSize: .p480).sizeCap == nil)
     }
 }
 
@@ -98,7 +133,7 @@ private func arguments(_ format: OutputFormat, _ quality: Quality = .balanced, _
                     {"codec_type":"audio"}],"format":{"format_name":"mp3","duration":"3.0"}}
         """)
         #expect(!coverArt.hasVideo && coverArt.hasAudio && coverArt.duration == 3 && !coverArt.isStillImage)
-        #expect(throws: ConversionError.noVideo) { try ConversionError.check(coverArt, for: .h264) }
+        #expect(throws: ConversionError.noVideo) { try ConversionError.check(coverArt, for: .mp4) }
         #expect(throws: Never.self) { try ConversionError.check(coverArt, for: .m4a) }
 
         let picture = try decode(#"{"streams":[{"codec_type":"video"}],"format":{"format_name":"png_pipe"}}"#)
@@ -111,14 +146,14 @@ private func arguments(_ format: OutputFormat, _ quality: Quality = .balanced, _
         """)
         #expect(hdr.isHDR && hdr.hasVideo && !hdr.hasAudio && hdr.duration == 6)
         #expect(throws: ConversionError.noAudio) { try ConversionError.check(hdr, for: .m4a) }
-        #expect(throws: ConversionError.unreadable) { try ConversionError.check(try decode("{}"), for: .h264) }
+        #expect(throws: ConversionError.unreadable) { try ConversionError.check(try decode("{}"), for: .mp4) }
 
         // Progress is measured against the stream that is written, not against the longest one.
         let uneven = try decode("""
         {"streams":[{"codec_type":"video","duration":"2.000000"},{"codec_type":"audio","duration":"20.000000"},
                     {"codec_type":"audio","duration":"5.000000"}],"format":{"duration":"20.000000"}}
         """)
-        #expect(uneven.duration(for: .gif) == 2 && uneven.duration(for: .m4a) == 20 && uneven.duration(for: .h264) == 20)
+        #expect(uneven.duration(for: .gif) == 2 && uneven.duration(for: .m4a) == 20 && uneven.duration(for: .mkv) == 20)
         let matroska = try decode(#"{"streams":[{"codec_type":"video"}],"format":{"duration":"7.5"}}"#)
         #expect(matroska.duration(for: .gif) == 7.5 && matroska.duration(for: .m4a) == 7.5)
     }
@@ -127,12 +162,11 @@ private func arguments(_ format: OutputFormat, _ quality: Quality = .balanced, _
         #expect(ConversionError(stderr: "[mov @ 0x1] moov atom not found\nx: Invalid data found") == .unreadable)
         #expect(ConversionError(stderr: "x: No space left on device\nInvalid data found") == .diskFull)
         #expect(ConversionError(stderr: "file:/a/b.mov: Permission denied") == .permission)
-        #expect(ConversionError(stderr: "Unknown encoder 'libx265'") == .missingEncoder)
         #expect(ConversionError(stderr: "something odd\nmore") == .failed("something odd"))
     }
 }
 
-@Suite struct NamingBatchAndToolsTests {
+@Suite struct NamingAndBatchTests {
     let folder = URL(fileURLWithPath: "/o", isDirectory: true)
 
     @Test func naming() {
@@ -175,40 +209,20 @@ private func arguments(_ format: OutputFormat, _ quality: Quality = .balanced, _
         b.cancel()
         #expect(b.phase == .idle)
     }
-
-    @Test func locatorNeedsBothToolsAndKeepsOrder() throws {
-        let root = URL.temporaryDirectory.appending(path: "dragconvert-locator-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        func make(_ dir: String, _ names: [String]) throws -> String {
-            let url = root.appending(path: dir)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            for name in names {
-                FileManager.default.createFile(atPath: url.appending(path: name).path, contents: Data("#!/bin/sh\n".utf8),
-                                               attributes: [.posixPermissions: 0o755])
-            }
-            return url.path
-        }
-        let first = try make("first", ["ffmpeg"]), second = try make("second", ["ffmpeg", "ffprobe"])
-        #expect(Tools.locate(in: [first]) == nil)
-        #expect(Tools.locate(in: []) == nil)
-        let tools = try #require(Tools.locate(in: [first, second]))
-        #expect(tools.ffmpeg.path == first + "/ffmpeg" && tools.ffprobe.path == second + "/ffprobe")
-    }
 }
 
-/// Runs the installed ffmpeg on generated clips. Skipped when ffmpeg is absent.
+/// Runs the FFmpeg that is linked into the app on generated clips.
 /// Every test that starts a process lives here, so that they run one at a time.
-@Suite(.enabled(if: Tools.locate() != nil), .serialized)
+@Suite(.serialized)
 struct IntegrationTests {
     let folder = URL.temporaryDirectory.appending(path: "dragconvert-tests-\(UUID().uuidString)",
                                                   directoryHint: .isDirectory)
 
     func makeClip(_ name: String, seconds: Int, extra: [String] = [], size: String = "640x360",
                   audioSeconds: Int? = nil) async throws -> URL {
-        let tools = try #require(Tools.locate())
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appending(path: name)
-        let status = try await ChildProcess.run(tools.ffmpeg, [
+        let status = try await ChildProcess.run(.ffmpeg, [
             "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=\(size):rate=30:duration=\(seconds)",
             "-f", "lavfi", "-i", "sine=duration=\(audioSeconds ?? seconds)"] + extra + ["file:" + url.path],
             errorLog: folder.appending(path: "gen.log")) { _ in }
@@ -217,23 +231,39 @@ struct IntegrationTests {
     }
 
     func convert(_ input: URL, _ settings: OutputSettings = .init()) async throws -> Converted {
-        try await Converter.convert(.init(input: input, settings: settings), tools: try #require(Tools.locate()),
-                                    into: folder) { _ in }
+        try await Converter.convert(.init(input: input, settings: settings), into: folder) { _ in }
     }
 
     func probe(_ url: URL) async throws -> MediaInfo {
         var json = ""
-        _ = try await ChildProcess.run(try #require(Tools.locate()).ffprobe,
-                                       MediaInfo.probeArguments + ["file:" + url.path],
+        _ = try await ChildProcess.run(.ffprobe, MediaInfo.probeArguments + ["file:" + url.path],
                                        errorLog: folder.appending(path: "probe.log")) { json += $0 }
         return try JSONDecoder().decode(MediaInfo.self, from: Data(json.utf8))
     }
 
-    @Test(arguments: OutputFormat.allCases, Quality.allCases)
-    func converts(_ format: OutputFormat, _ quality: Quality) async throws {
+    @Test func ffmpegIsLinkedIntoTheApp() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
-        let clip = try await makeClip("it's 100%d a:b — clip.mkv", seconds: 1)
-        let result = try await convert(clip, .init(format: format, quality: quality, maxSize: .p480))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let version = try await run(.ffmpeg, ["-version"])
+        #expect(version.hasPrefix("ffmpeg version 9.1 ") && version.contains("--enable-gpl"))
+        #expect(!version.contains("--enable-nonfree") && !version.contains("--enable-shared"))
+        #expect(try await run(.ffprobe, ["-version"]).hasPrefix("ffprobe version 9.1 "))
+        let encoders = try await run(.ffmpeg, ["-hide_banner", "-encoders"])
+        for name in ["libx264", "libx265", "libsvtav1", "libvpx-vp9", "libopus", "aac"] {
+            #expect(encoders.contains(" \(name) "), "\(name)")
+        }
+    }
+
+    nonisolated static let everyOutput = OutputFormat.allCases.flatMap { format in
+        format.codecs.isEmpty ? [OutputSettings(format: format)] : format.codecs.map { OutputSettings(format: format, codec: $0) }
+    }
+
+    @Test(arguments: everyOutput, Quality.allCases)
+    func converts(_ output: OutputSettings, _ quality: Quality) async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let format = output.format
+        let clip = try await makeClip("it's 100%d a:b — clip.mpg", seconds: 1)
+        let result = try await convert(clip, .init(format: format, codec: output.codec, quality: quality, maxSize: .p480))
         #expect(result.output.lastPathComponent == "it's 100%d a:b — clip." + format.fileExtension)
         #expect(result.warning == nil)
         let info = try await probe(result.output)
@@ -241,25 +271,51 @@ struct IntegrationTests {
         #expect(info.hasAudio == (format != .gif))
         let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         #expect(left == [clip.lastPathComponent, "gen.log", result.output.lastPathComponent, "probe.log"].sorted())
+        // ffprobe's names for the codecs are the ones `VideoCodec` uses.
+        let codecs = try await run(.ffprobe, ["-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0",
+                                              "file:" + result.output.path])
+        let sound = format == .gif ? [] : [format == .webm ? "opus" : "aac"]
+        let picture = format == .m4a ? [] : [output.videoCodec?.rawValue ?? "gif"]
+        #expect(codecs.split(separator: "\n").map(String.init) == picture + sound)
     }
 
-    @Test(arguments: [OutputFormat.h264, .hevc, .webm, .gif])
-    func convertsHDRToSDR(_ format: OutputFormat) async throws {
+    /// The Mac's own frameworks, and so QuickTime, Finder previews and iMovie, must accept what is made for them.
+    @Test(arguments: [OutputFormat.mp4, .mov], [VideoCodec.h264, .hevc])
+    func applePlayersCanReadIt(_ format: OutputFormat, _ codec: VideoCodec) async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let result = try await convert(try await makeClip("in.mkv", seconds: 1), .init(format: format, codec: codec))
+        let asset = AVURLAsset(url: result.output)
+        #expect(try await asset.load(.isPlayable))
+        #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
+        #expect(try await asset.loadTracks(withMediaType: .audio).count == 1)
+    }
+
+    @Test(arguments: everyOutput.filter { $0.format == .mkv || $0.format == .gif })
+    func convertsHDRToSDR(_ output: OutputSettings) async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let clip = try await makeClip("hdr.mp4", seconds: 1, extra: [
             "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc",
-            "-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1", "-c:a", "aac"])
+            "-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-c:a", "aac"])
         #expect(try await probe(clip).isHDR)
-        let result = try await convert(clip, .init(format: format))
+        let result = try await convert(clip, output)
         #expect(try await !probe(result.output).isHDR)
+    }
+
+    /// What phones, cameras and downloads bring in: each of these is decoded by the linked FFmpeg.
+    @Test(arguments: [("a.mov", "libx265", "aac"), ("b.mkv", "libsvtav1", "libopus"), ("c.webm", "libvpx-vp9", "libopus"),
+                      ("d.avi", "mpeg4", "ac3"), ("e.mov", "prores_ks", "pcm_s16le"), ("f.wmv", "wmv2", "wmav2")])
+    func readsOtherFormats(_ name: String, _ video: String, _ audio: String) async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clip = try await makeClip(name, seconds: 1, extra: ["-c:v", video, "-c:a", audio, "-ar", "48000"])
+        let info = try await probe(try await convert(clip).output)
+        #expect(info.hasVideo && info.hasAudio)
     }
 
     @Test func reportsProgress() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let clip = try await makeClip("progress.mkv", seconds: 3)
         let seen = OSAllocatedUnfairLock(initialState: [Double]())
-        _ = try await Converter.convert(.init(input: clip, settings: .init()), tools: try #require(Tools.locate()),
-                                        into: folder) { fraction in seen.withLock { $0.append(fraction) } }
+        _ = try await Converter.convert(.init(input: clip, settings: .init()), into: folder) { fraction in seen.withLock { $0.append(fraction) } }
         let fractions = seen.withLock { $0 }
         #expect(!fractions.isEmpty && fractions == fractions.sorted() && fractions.allSatisfy { $0 > 0 && $0 <= 0.99 })
     }
@@ -275,32 +331,30 @@ struct IntegrationTests {
         // Cut right after the index: no media at all. ffmpeg still exits 0 for M4A with a header-only file.
         let headerOnly = folder.appending(path: "header only.mp4")
         try data.prefix(try #require(data.range(of: Data("mdat".utf8))).upperBound).write(to: headerOnly)
-        for format in [OutputFormat.m4a, .h264] {
+        for format in [OutputFormat.m4a, .mp4] {
             await #expect(throws: ConversionError.unreadable) { try await convert(headerOnly, .init(format: format)) }
         }
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "header only.m4a").path))
     }
 
     /// stdout and stderr of one more tool run, for the checks that `MediaInfo` does not cover.
-    func run(_ tool: KeyPath<Tools, URL>, _ arguments: [String]) async throws -> String {
+    func run(_ tool: Tool, _ arguments: [String]) async throws -> String {
         let log = folder.appending(path: "run.log")
         var text = ""
-        _ = try await ChildProcess.run(try #require(Tools.locate())[keyPath: tool], arguments, errorLog: log) {
-            text += $0 + "\n"
-        }
+        _ = try await ChildProcess.run(tool, arguments, errorLog: log) { text += $0 + "\n" }
         return text + ((try? String(contentsOf: log, encoding: .utf8)) ?? "")
     }
 
     /// AAC keeps odd layouts such as 2.1, and Apple's players then find no audio at all in the result.
-    @Test(arguments: [OutputFormat.h264, .hevc, .m4a])
+    @Test(arguments: [OutputFormat.mp4, .mov, .m4a])
     func remixesAudioLayoutsThatApplePlayersCannotRead(_ format: OutputFormat) async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let layout = ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channel_layout", "-of", "csv=p=0"]
         let clip = try await makeClip("lfe.mkv", seconds: 1, extra: [
             "-af", "aformat=channel_layouts=2.1", "-c:a", "ac3"])
-        #expect(try await run(\.ffprobe, layout + ["file:" + clip.path]).contains("2.1"))
+        #expect(try await run(.ffprobe, layout + ["file:" + clip.path]).contains("2.1"))
         let result = try await convert(clip, .init(format: format))
-        #expect(try await run(\.ffprobe, layout + ["file:" + result.output.path]).contains("stereo"))
+        #expect(try await run(.ffprobe, layout + ["file:" + result.output.path]).contains("stereo"))
     }
 
     @Test func stripsSourceMetadata() async throws {
@@ -309,10 +363,10 @@ struct IntegrationTests {
             "-movflags", "use_metadata_tags", "-metadata", "com.apple.quicktime.location.ISO6709=+37.3349-122.0090/",
             "-metadata", "location=+37.3349-122.0090/", "-metadata", "title=Secret"])
         let tags = ["-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json"]
-        #expect(try await run(\.ffprobe, tags + ["file:" + phone.path]).contains("37.3349"))
+        #expect(try await run(.ffprobe, tags + ["file:" + phone.path]).contains("37.3349"))
         for format in OutputFormat.allCases {
             let result = try await convert(phone, .init(format: format))
-            let text = try await run(\.ffprobe, tags + ["file:" + result.output.path])
+            let text = try await run(.ffprobe, tags + ["file:" + result.output.path])
             #expect(!text.contains("37.3349") && !text.contains("Secret"), "\(format)")
         }
     }
@@ -322,13 +376,13 @@ struct IntegrationTests {
         let clip = try await makeClip("tape.mpg", seconds: 2, extra: [
             "-vf", "interlace", "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-q:v", "3"], size: "720x576")
         func fields(_ url: URL) async throws -> String {
-            let text = try await run(\.ffmpeg, ["-hide_banner", "-nostdin", "-i", "file:" + url.path, "-vf", "idet",
+            let text = try await run(.ffmpeg, ["-hide_banner", "-nostdin", "-i", "file:" + url.path, "-vf", "idet",
                                                 "-an", "-f", "null", "-"])
             let line = try #require(text.split(separator: "\n").last { $0.contains("Multi frame detection") })
             return line.split(separator: " ").joined(separator: " ")
         }
         #expect(try await !fields(clip).contains("TFF: 0 BFF: 0"))
-        for format in [OutputFormat.h264, .gif] {
+        for format in [OutputFormat.mp4, .gif] {
             let result = try await convert(clip, .init(format: format))
             #expect(try await fields(result.output).contains("TFF: 0 BFF: 0 Progressive:"), "\(format)")
         }
@@ -339,9 +393,9 @@ struct IntegrationTests {
         let wide = try await makeClip("wide.ts", seconds: 1), tall = try await makeClip("tall.ts", seconds: 1, size: "360x640")
         let joined = folder.appending(path: "call.ts")
         try (Data(contentsOf: wide) + Data(contentsOf: tall)).write(to: joined)
-        for format in [OutputFormat.gif, .h264] {
+        for format in [OutputFormat.gif, .mp4] {
             let result = try await convert(joined, .init(format: format))
-            let frames = try await run(\.ffprobe, ["-v", "error", "-count_frames", "-select_streams", "v:0",
+            let frames = try await run(.ffprobe, ["-v", "error", "-count_frames", "-select_streams", "v:0",
                 "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", "file:" + result.output.path])
             #expect(try #require(Int(frames.trimmingCharacters(in: .whitespacesAndNewlines))) >= (format == .gif ? 28 : 56),
                     "\(format)")
@@ -353,8 +407,7 @@ struct IntegrationTests {
         let clip = try await makeClip("long sound.mp4", seconds: 2, audioSeconds: 20)
         #expect(try await probe(clip).duration == 20)
         let last = OSAllocatedUnfairLock(initialState: 0.0)
-        _ = try await Converter.convert(.init(input: clip, settings: .init(format: .gif)),
-                                        tools: try #require(Tools.locate()), into: folder) { fraction in
+        _ = try await Converter.convert(.init(input: clip, settings: .init(format: .gif)), into: folder) { fraction in
             last.withLock { $0 = fraction }
         }
         #expect(last.withLock { $0 } > 0.9)
@@ -363,14 +416,13 @@ struct IntegrationTests {
     @Test func rejectsGarbagePictureFolderAndMissingStreams() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let tools = try #require(Tools.locate())
         let junk = folder.appending(path: "junk.mp4")
         try Data("not a video".utf8).write(to: junk)
         await #expect(throws: ConversionError.unreadable) { try await convert(junk) }
         await #expect(throws: ConversionError.unreadable) { try await convert(folder) }
         await #expect(throws: ConversionError.unreadable) { try await convert(folder.appending(path: "missing.mov")) }
         let png = folder.appending(path: "p.png")
-        _ = try await ChildProcess.run(tools.ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64",
+        _ = try await ChildProcess.run(.ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "color=size=64x64",
             "-frames:v", "1", "-update", "1", png.path], errorLog: folder.appending(path: "gen.log")) { _ in }
         await #expect(throws: ConversionError.stillImage) { try await convert(png) }
         let silent = try await makeClip("silent.mp4", seconds: 1, extra: ["-an"])
@@ -383,10 +435,9 @@ struct IntegrationTests {
     @Test func cancelKillsFFmpegAndRemovesPartialFile() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let clip = try await makeClip("long.mp4", seconds: 20, size: "1920x1080")
-        let tools = try #require(Tools.locate())
         let (started, continuation) = AsyncStream.makeStream(of: Void.self)
         let task = Task {
-            try await Converter.convert(.init(input: clip, settings: .init()), tools: tools, into: folder) { _ in
+            try await Converter.convert(.init(input: clip, settings: .init()), into: folder) { _ in
                 continuation.yield()
             }
         }

@@ -5,7 +5,6 @@ import Observation
 @Observable
 final class ConverterModel {
     private(set) var batch = Batch()
-    private(set) var toolsMissing = false
     /// Counts Cancel and Clear. A promised file that arrives after one belongs to a drop the user gave up on.
     private(set) var cancelCount = 0
     var showSettings = false
@@ -18,20 +17,14 @@ final class ConverterModel {
     /// One folder per drop of promised files (Photos, Mail, a browser): the source app writes the files here.
     let promiseRoot = cacheRoot.appending(path: "Dropped", directoryHint: .isDirectory)
 
-    init() {
-        checkTools()
-        removeOldOutputs()
-    }
-
-    func checkTools() { toolsMissing = Tools.locate() == nil }
+    init() { removeOldOutputs() }
 
     /// Every way in (drop, File > Open…) lands here. Settings are read now and travel with each job.
     func add(_ urls: [URL]) {
         let files = urls.filter(\.isFileURL)      // a drop can also carry web URLs
             // A Finder alias is a small bookmark file: convert what it points to. Never mounts a volume for it.
             .map { (try? URL(resolvingAliasFileAt: $0, options: [.withoutUI, .withoutMounting])) ?? $0 }
-        checkTools()
-        guard !files.isEmpty, !toolsMissing else { return }
+        guard !files.isEmpty else { return }
         batch.add(files, settings: .load())
         if worker == nil { worker = Task { await drain() } }
     }
@@ -71,13 +64,9 @@ final class ConverterModel {
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Converting video")
         defer { ProcessInfo.processInfo.endActivity(activity) }
         while let job = batch.startNext() {
-            guard let tools = Tools.locate() else {
-                batch.fail("ffmpeg not found.")
-                continue
-            }
             let folder = outputRoot.appending(path: batch.id.uuidString, directoryHint: .isDirectory)
             do {
-                let result = try await Converter.convert(job, tools: tools, into: folder) { [weak self] fraction in
+                let result = try await Converter.convert(job, into: folder) { [weak self] fraction in
                     if !Task.isCancelled { self?.batch.fraction = fraction }
                 }
                 if Task.isCancelled { return }

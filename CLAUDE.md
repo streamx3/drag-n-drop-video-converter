@@ -11,6 +11,8 @@ Unless the user asks otherwise, when a piece of work is done:
 3. Do not keep Debug builds, and do not keep other Release builds. Unregister each with `lsregister -u <path to .app>`,
    so that macOS forgets it, then delete it.
 4. Remove everything else the work left in the repository: the whole `build/` folder, logs, test results, screenshots.
+   Keep `ThirdParty/lib/` (ignored by git): every build links the FFmpeg library in it, and
+   `ThirdParty/build-ffmpeg.sh` needs about ten minutes to make it again.
 
 `lsregister` is in
 `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/`.
