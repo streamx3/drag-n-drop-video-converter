@@ -65,6 +65,30 @@ nonisolated enum Converter {
         return url
     }
 
+    private static func probe(_ file: URL, errorLog: URL) async throws -> MediaInfo {
+        var json = ""
+        let status = try await ChildProcess.run(.ffprobe, MediaInfo.probeArguments + ["file:" + file.path],
+                                                errorLog: errorLog) { json += $0 }
+        guard status == 0 else {
+            throw ConversionError(stderr: (try? String(contentsOf: errorLog, encoding: .utf8)) ?? "")
+        }
+        return try JSONDecoder().decode(MediaInfo.self, from: Data(json.utf8))
+    }
+
+    /// Makes a copy of a result that Apple's player can open. The caller owns the folder it goes to.
+    @concurrent
+    static func previewCopy(of file: URL, to copy: URL,
+                            onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws {
+        let errorLog = copy.appendingPathExtension("log")
+        let info = try await probe(file, errorLog: errorLog)
+        var parser = ProgressParser(duration: info.duration)
+        let arguments = FFmpegArguments.previewCopy(of: file, codec: info.videoCodec, to: copy)
+        let status = try await ChildProcess.run(.ffmpeg, arguments, errorLog: errorLog) { line in
+            if let fraction = parser.feed(line) { await onProgress(fraction) }
+        }
+        guard status == 0 else { throw ConversionError.unreadable }
+    }
+
     @concurrent
     static func convert(_ job: Job, into folder: URL,
                         onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> Converted {
@@ -74,12 +98,7 @@ nonisolated enum Converter {
         defer { try? files.removeItem(at: errorLog) }
         func errorText() -> String { (try? String(contentsOf: errorLog, encoding: .utf8)) ?? "" }
 
-        var json = ""
-        let probed = try await ChildProcess.run(
-            .ffprobe, MediaInfo.probeArguments + ["file:" + job.input.path],
-            errorLog: errorLog) { json += $0 }
-        guard probed == 0 else { throw ConversionError(stderr: errorText()) }
-        let info = try JSONDecoder().decode(MediaInfo.self, from: Data(json.utf8))
+        let info = try await probe(job.input, errorLog: errorLog)
         try ConversionError.check(info, for: job.settings.format)
 
         // ffmpeg writes to a hidden scratch name. The result gets its real name only when it is complete,

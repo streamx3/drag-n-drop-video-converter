@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Foundation
 import os
@@ -225,6 +226,43 @@ private func arguments(_ format: OutputFormat, _ codec: VideoCodec = .h264, _ qu
     }
 }
 
+/// The real window and menu bar of the app that hosts these tests.
+@Suite struct MenuTests {
+    @Test @MainActor func floatOnTop() async throws {
+        let key = "floatOnTop", old = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(old, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        let menus = try #require(NSApp.mainMenu).items.compactMap(\.submenu)
+        let menu = try #require(menus.first { $0.items.contains { $0.title == "Float on Top" } })
+        #expect(menu.title == "Window" && NSApp.helpMenu != nil)                  // the Help menu has the search field
+        let window = try #require(NSApp.windows.first { $0.title == "Drag'n'Drop Video Converter" })
+        for floats in [true, false] {
+            menu.performActionForItem(at: menu.indexOfItem(withTitle: "Float on Top"))
+            for _ in 0..<100 where (window.level > .normal) != floats { try await Task.sleep(for: .milliseconds(20)) }
+            #expect((window.level > .normal) == floats)
+            menu.delegate?.menuNeedsUpdate?(menu)                                 // what opening the menu does
+            #expect(menu.item(withTitle: "Float on Top")?.state == (floats ? .on : .off))
+        }
+    }
+
+    @Test @MainActor func spacePlaysTheResultAndNothingElse() throws {
+        let items = try #require(NSApp.mainMenu).items.compactMap(\.submenu).flatMap(\.items)
+        let item = try #require(items.first { $0.title == "Play Preview" })
+        #expect(item.keyEquivalent == " " && item.keyEquivalentModifierMask.isEmpty && !item.isEnabled)
+        let model = ConverterModel()
+        model.togglePreview()
+        #expect(!model.canPreview && model.preview == nil)
+    }
+
+    @Test @MainActor func previewSize() {
+        let room = CGSize(width: 1500, height: 1000)
+        #expect(PreviewPanel.fit(CGSize(width: 640, height: 360), in: room) == CGSize(width: 640, height: 360))
+        #expect(PreviewPanel.fit(CGSize(width: 3840, height: 2160), in: room) == CGSize(width: 1050, height: 591))
+        #expect(PreviewPanel.fit(CGSize(width: 1080, height: 1920), in: room) == CGSize(width: 394, height: 700))
+        #expect(PreviewPanel.fit(CGSize(width: 64, height: 64), in: room) == CGSize(width: 320, height: 320))
+    }
+}
+
 /// Runs the FFmpeg that is linked into the app on generated clips.
 /// Every test that starts a process lives here, so that they run one at a time.
 @Suite(.serialized)
@@ -302,6 +340,37 @@ struct IntegrationTests {
         #expect(try await asset.load(.isPlayable))
         #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
         #expect(try await asset.loadTracks(withMediaType: .audio).count == 1)
+    }
+
+    /// Every kind of result plays, also those that Apple's player cannot open, silent unless it is only sound.
+    @Test(arguments: everyOutput)
+    @MainActor func previews(_ output: OutputSettings) async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let result = try await convert(try await makeClip("in.mpg", seconds: 1), output).output
+        let copies = folder.appending(path: "previews")
+        let panel = PreviewPanel(files: [result, result], folder: copies)
+        await panel.loading?.value
+        #expect(panel.title == "in.\(output.format.fileExtension) (1 of 2)")
+        if output.format == .gif {
+            let view = try #require(panel.contentView?.subviews.first as? NSImageView)
+            #expect(view.animates && panel.player == nil)
+        } else {
+            let player = try #require(panel.player), item = try #require(player.currentItem)
+            for _ in 0..<200 where item.status == .unknown { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(item.status == .readyToPlay)
+            #expect(player.isMuted == (output.format != .m4a))
+            #expect(try await item.asset.loadTracks(withMediaType: .audio).count == 1)
+        }
+        func press(_ key: UInt16) throws {
+            panel.sendEvent(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: key)))
+        }
+        try press(124)                                                      // right arrow: the second file
+        await panel.loading?.value
+        #expect(panel.title.hasSuffix("(2 of 2)"))
+        try press(49)                                                       // Space closes, and nothing is left behind
+        #expect(panel.player == nil)
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: copies.path)) ?? []).isEmpty)
     }
 
     @Test(arguments: everyOutput.filter { $0.format == .mkv || $0.format == .gif })

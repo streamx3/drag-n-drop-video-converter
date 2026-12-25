@@ -4,7 +4,7 @@ Simple easy to use video converter for the Mac: a tiny window. Drop a video on i
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
-  <img src="docs/images/window-light.png" width="800" alt="Three states of the window: Drop a video; converting, 71% in the center of a ring; and the finished Holiday.mp4 to drag out">
+  <img src="docs/images/window-light.png" width="800" alt="Three states of the window: Drag and drop a video; converting, 69% in the center of a ring; and the finished Holiday.mp4 to drag out">
 </picture>
 
 More pictures and a description are in [docs](docs/README.md).
@@ -15,6 +15,8 @@ More pictures and a description are in [docs](docs/README.md).
   quality and size before you drop.
 - When the file is ready, drag it out of the window: to Finder, a chat, a mail message, an upload page. Click it to
   show it in Finder.
+- Press Space to play the result first, without sound until you turn it on.
+- Window > Float on Top keeps the window above all others while you look for a video to drop.
 
 It makes:
 

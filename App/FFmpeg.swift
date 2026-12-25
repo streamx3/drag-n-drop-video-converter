@@ -20,6 +20,7 @@ nonisolated struct MediaInfo: Decodable, Sendable {
     struct Stream: Decodable, Sendable {
         struct Disposition: Decodable, Sendable { var attached_pic: Int? }
         var codec_type: String?
+        var codec_name: String?
         var color_transfer: String?
         var nb_frames: String?
         var duration: String?
@@ -34,11 +35,12 @@ nonisolated struct MediaInfo: Decodable, Sendable {
 
     static let probeArguments = [
         "-v", "error", "-protocol_whitelist", "file,crypto,data", "-print_format", "json", "-show_entries",
-        "format=format_name,duration:stream=codec_type,color_transfer,nb_frames,duration:stream_disposition=attached_pic",
+        "format=format_name,duration:stream=codec_type,codec_name,color_transfer,nb_frames,duration:stream_disposition=attached_pic",
     ]
 
     private var video: Stream? { streams?.first { $0.codec_type == "video" && $0.disposition?.attached_pic != 1 } }
     var hasVideo: Bool { video != nil }
+    var videoCodec: String? { video?.codec_name }
     var hasAudio: Bool { streams?.contains { $0.codec_type == "audio" } ?? false }
     var duration: Double? { Self.seconds(format?.duration) }
     /// The length of what a conversion to `format` writes. The container's duration is that of its longest
@@ -160,6 +162,19 @@ nonisolated enum FFmpegArguments {
             }
             return [args + tail]
         }
+    }
+
+    /// A copy for Apple's player. H.264 and HEVC pictures only move to another container, which takes a moment.
+    /// Everything else becomes a small H.264 as fast as x264 can go.
+    static func previewCopy(of file: URL, codec: String?, to copy: URL) -> [String] {
+        let picture = switch codec {
+        case "h264": ["-c:v", "copy"]
+        case "hevc": ["-c:v", "copy", "-tag:v", "hvc1"]
+        default: ["-vf", scale(cap: 720, option: "out_range=tv", isHDR: false),
+                  "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
+        }
+        return ["-hide_banner", "-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1",
+                "-i", "file:" + file.path, "-map", "0:V:0", "-map", "0:a:0?"] + picture + ["-c:a", "aac", "file:" + copy.path]
     }
 
     /// Square pixels, even dimensions, never upscales. `cap` limits the SHORT side.

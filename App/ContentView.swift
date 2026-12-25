@@ -50,7 +50,7 @@ struct ContentView: View {
     }
 
     private var idleView: some View {
-        message("arrow.down.doc", "Drop a video")
+        message("arrow.down.doc", "Drag and drop a video")
             .accessibilityElement(children: .combine)
             .accessibilityAction(named: "Choose Files") { model.chooseFiles() }
     }
@@ -110,6 +110,17 @@ struct ContentView: View {
                     .help(problemDetails)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) { playButton }                    // across from the window's own buttons
+    }
+
+    private var playButton: some View {
+        Button { model.togglePreview() } label: {
+            Image(systemName: "play.circle").font(.system(size: 20)).foregroundStyle(.secondary).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Play (Space)")
+        .accessibilityLabel("Play Preview")
     }
 
     private var failedView: some View {
