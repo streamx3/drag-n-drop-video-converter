@@ -211,6 +211,20 @@ private func arguments(_ format: OutputFormat, _ codec: VideoCodec = .h264, _ qu
     }
 }
 
+@Suite struct ModelTests {
+    @Test @MainActor func settingsStayClosedWhileConverting() {
+        let model = ConverterModel()
+        model.toggleSettings()
+        #expect(model.showSettings)
+        model.add([input])                                              // the worker has not run yet: this is synchronous
+        #expect(model.batch.phase == .working && !model.showSettings)
+        model.toggleSettings()
+        #expect(!model.showSettings)
+        model.cancelOrClear()
+        #expect(model.batch.phase == .idle)
+    }
+}
+
 /// Runs the FFmpeg that is linked into the app on generated clips.
 /// Every test that starts a process lives here, so that they run one at a time.
 @Suite(.serialized)

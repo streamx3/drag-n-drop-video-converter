@@ -17,7 +17,7 @@ struct ContentView: View {
         VStack(spacing: 8) {
             stateView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            formatBar
+            if batch.phase != .working { formatBar }
         }
         .padding(12)
         .background(Color.accentColor.opacity(isHovering ? 0.18 : 0))
@@ -55,23 +55,34 @@ struct ContentView: View {
             .accessibilityAction(named: "Choose Files") { model.chooseFiles() }
     }
 
+    /// Nothing but the ring, over the whole window. The percentage sits exactly in its center.
     private var workingView: some View {
-        VStack(spacing: 10) {
-            Text(batch.current?.input.lastPathComponent ?? "")
-                .font(.headline).lineLimit(1).truncationMode(.middle)
-            ProgressView(value: batch.fraction)
-                .accessibilityLabel("Converting")
-            Text(progressText).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        ZStack {
+            ProgressRing(fraction: batch.fraction)
+            Group {
+                if let fraction = batch.fraction {
+                    Text(fraction, format: .percent.precision(.fractionLength(0)))
+                        .contentTransition(.numericText(value: fraction))
+                        .animation(.smooth, value: fraction)
+                } else {
+                    Text("Starting…").font(.title3)
+                }
+            }
+            .font(.system(size: 46, weight: .semibold, design: .rounded)).monospacedDigit()
+            .accessibilityLabel("Converting " + (batch.current?.input.lastPathComponent ?? ""))
+            .accessibilityValue(batch.fraction.map { "\(Int($0 * 100)) percent" } ?? "Starting")
+            Text(workingCaption).font(.callout.weight(.medium)).foregroundStyle(.secondary).offset(y: -44)
             Button("Cancel") { model.cancelOrClear() }
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(.cancelAction).controlSize(.small).offset(y: 50)
         }
+        .padding(8)
+        .help(batch.current?.input.lastPathComponent ?? "")
     }
 
-    private var progressText: String {
-        var text = "Converting…"
-        if let fraction = batch.fraction { text = fraction >= 0.99 ? "Finishing…" : "\(Int(fraction * 100))%" }
-        if batch.total > 1 { text += " · \(batch.completed + 1) of \(batch.total)" }
-        return text
+    /// A big file can stay at 99% for a while, when ffmpeg moves its index to the front.
+    private var workingCaption: String {
+        if let fraction = batch.fraction, fraction >= 0.99 { return "Finishing…" }
+        return batch.total > 1 ? "\(batch.completed + 1) of \(batch.total)" : ""
     }
 
     private var resultView: some View {
@@ -125,7 +136,7 @@ struct ContentView: View {
     /// Shows what a drop will produce, and is the settings button: the whole capsule is clickable.
     private var formatBar: some View {
         let summary = OutputSettings(format: format, codec: codec, quality: quality, maxSize: maxSize).summary
-        return Button { model.showSettings.toggle() } label: {
+        return Button { model.toggleSettings() } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.right")
                 Text(summary).lineLimit(1)

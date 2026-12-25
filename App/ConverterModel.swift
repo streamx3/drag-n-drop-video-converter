@@ -26,7 +26,13 @@ final class ConverterModel {
             .map { (try? URL(resolvingAliasFileAt: $0, options: [.withoutUI, .withoutMounting])) ?? $0 }
         guard !files.isEmpty else { return }
         batch.add(files, settings: .load())
+        showSettings = false      // its button is hidden while converting
         if worker == nil { worker = Task { await drain() } }
+    }
+
+    /// Does nothing while converting: the window then shows only the progress.
+    func toggleSettings() {
+        if batch.phase != .working { showSettings.toggle() }
     }
 
     func chooseFiles() {

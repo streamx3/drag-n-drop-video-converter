@@ -20,7 +20,7 @@ struct DragConvertApp: App {
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { delegate.model.showSettings.toggle() }
+                Button("Settings…") { delegate.model.toggleSettings() }
                     .keyboardShortcut(",")
             }
             CommandGroup(replacing: .newItem) {
