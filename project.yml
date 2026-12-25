@@ -1,0 +1,48 @@
+name: DragConvert
+options:
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    ENABLE_APP_SANDBOX: NO
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  DragConvert:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        type: syncedFolder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.streamx3.DragConvert
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.video
+  DragConvertTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+        type: syncedFolder
+    dependencies:
+      - target: DragConvert
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.streamx3.DragConvertTests
+schemes:
+  DragConvert:
+    build:
+      targets:
+        DragConvert: all
+        DragConvertTests: [test]
+    test:
+      targets: [DragConvertTests]
