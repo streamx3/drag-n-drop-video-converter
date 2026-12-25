@@ -2,6 +2,13 @@
 
 Simple easy to use video converter for the Mac: a tiny window. Drop a video on it, wait, drag the result out.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
+  <img src="docs/images/window-light.png" width="800" alt="Three states of the window: Drop a video; converting, 71% in the center of a ring; and the finished Holiday.mp4 to drag out">
+</picture>
+
+More pictures and a description are in [docs](docs/README.md).
+
 - Drop one or more files on the window (or use File > Open…). Conversion starts right away. Files can come from
   Finder, and from apps that hand over a copy, such as Photos or Mail.
 - The bar at the bottom shows what you will get, for example "→ MP4 · H.264". Click it to pick the format, codec,

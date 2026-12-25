@@ -1,0 +1,30 @@
+# How it looks and works
+
+Drag&Drop Video Converter is one small window. It shows one thing at a time.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/window-dark.png">
+  <img src="images/window-light.png" width="800" alt="Three states of the window: Drop a video; converting, 71% in the center of a ring; and the finished Holiday.mp4 to drag out">
+</picture>
+
+1. **Drop a video.** Drop one or more files anywhere on the window, or use File > Open…. The bar at the bottom shows what
+   you will get.
+2. **Wait.** The ring fills from cyan to violet, with the percentage in its center. With several files, a line above it
+   counts them ("2 of 5"). Everything else is hidden. Cancel, or the Esc key, stops the conversion. More files can be
+   dropped at any time; they wait their turn.
+3. **Drag it out.** Drag the finished file to Finder, a chat, a mail message or an upload page. Click it to show it in
+   Finder.
+
+## Settings
+
+Click the bar at the bottom, or press ⌘, to choose what the next files become.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/settings-dark.png">
+  <img src="images/settings-light.png" width="400" alt="The settings panel with Format, Codec, Quality and Max size">
+</picture>
+
+- **Format:** MP4, MOV, MKV, WebM, GIF, or audio only (M4A).
+- **Codec:** the ones the chosen format can hold, out of H.264, HEVC, AV1 and VP9. MP4 with H.264 plays everywhere.
+- **Quality:** High keeps the most detail, Small makes the smallest file.
+- **Max size:** limits the shorter side of the picture, for example to 1080 pixels. Small videos are never enlarged.
