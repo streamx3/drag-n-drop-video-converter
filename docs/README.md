@@ -17,17 +17,18 @@ Drag&Drop Video Converter is one small window. It shows one thing at a time.
 
 ## Play the result
 
-Press Space, click the play button in the top corner, or choose File > Play Preview. The result opens in a window of its
-own and plays without sound; turn the sound on in the player's controls. Space or Esc closes it. With several results,
-the left and right arrow keys go through them.
+Press Space, or choose File > Play Preview. The result opens in a window of its own and plays without sound; turn the
+sound on in the player's controls. Space or Esc closes it. With several results, the left and right arrow keys go
+through them.
 
 Every format plays, also those QuickTime can't open. For VP9 and AV1 the app first makes a quick copy, which can take a
 while with a long video.
 
 ## Float on Top
 
-Window > Float on Top keeps the window above all others, for example while you look for a video in Finder. The app
-remembers the choice. To find the command from the keyboard, press Command-Shift-/ and type its name.
+Click the pin in the top corner to keep the window above all others, for example while you look for a video in Finder.
+Click it again to let go. The app remembers the choice. Window > Float on Top does the same; to find it from the
+keyboard, press Command-Shift-/ and type its name.
 
 ## Settings
 

@@ -8,6 +8,7 @@ struct ContentView: View {
     @AppStorage(OutputSettings.codecKey) private var codec = VideoCodec.h264
     @AppStorage(OutputSettings.qualityKey) private var quality = Quality.balanced
     @AppStorage(OutputSettings.maxSizeKey) private var maxSize = MaxSize.original
+    @AppStorage("floatOnTop") private var floatsOnTop = false
 
     private var batch: Batch { model.batch }
     /// A drag of our own result tile must not look like an incoming drop.
@@ -17,6 +18,7 @@ struct ContentView: View {
         VStack(spacing: 8) {
             stateView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .topTrailing) { if batch.phase != .working { pinButton } }
             if batch.phase != .working { formatBar }
         }
         .padding(12)
@@ -104,23 +106,28 @@ struct ContentView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Converted: " + batch.outputs.map(\.lastPathComponent).joined(separator: ", "))
             .accessibilityAction(named: "Reveal in Finder") { model.revealOutputs() }
+            .accessibilityAction(named: "Play Preview") { model.togglePreview() }
             if !batch.problems.isEmpty {
                 Label(problemLine, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange).lineLimit(2)
                     .help(problemDetails)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .topTrailing) { playButton }                    // across from the window's own buttons
     }
 
-    private var playButton: some View {
-        Button { model.togglePreview() } label: {
-            Image(systemName: "play.circle").font(.system(size: 20)).foregroundStyle(.secondary).contentShape(Circle())
+    /// Level with the window's own buttons, across from them. The same switch as Window > Float on Top.
+    private var pinButton: some View {
+        Button { floatsOnTop.toggle() } label: {
+            Image(systemName: floatsOnTop ? "pin.fill" : "pin").font(.system(size: 15))
+                .foregroundStyle(floatsOnTop ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(width: 26, height: 26).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Play (Space)")
-        .accessibilityLabel("Play Preview")
+        .offset(x: 7, y: -8.5)
+        .help("Float on Top")
+        .accessibilityLabel("Float on Top")
+        .accessibilityValue(floatsOnTop ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
     }
 
     private var failedView: some View {

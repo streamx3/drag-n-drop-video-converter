@@ -16,7 +16,7 @@ More pictures and a description are in [docs](docs/README.md).
 - When the file is ready, drag it out of the window: to Finder, a chat, a mail message, an upload page. Click it to
   show it in Finder.
 - Press Space to play the result first, without sound until you turn it on.
-- Window > Float on Top keeps the window above all others while you look for a video to drop.
+- Click the pin in the top corner to keep the window above all others while you look for a video to drop.
 
 It makes:
 
